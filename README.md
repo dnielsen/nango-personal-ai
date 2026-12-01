@@ -2,7 +2,7 @@
 
 A small collaborative note-taking app for people who attend the same meeting.
 
-- **Get Started** creates a project page. It is listed on the home page under **Projects**.
+- **Get Started** creates a project page. It is listed on the home page under **Notes**.
 - Anyone with the link can add notes or links. Links can be clicked, and the page updates for everyone every few seconds.
 - After each note, an agent collects every note, scrapes every linked page, and asks Claude for a **Summary**.
 - **Add Collaborator** writes the email, the project link, the project date and a timestamp to a Google Form.
