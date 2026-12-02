@@ -1,9 +1,8 @@
-
-![Logo](https://github.com/dnielsen/nango-personal-ai/blob/main/src/app/icon.png?raw=true)
+# NoteParty
 
 Video Intro: https://youtu.be/wtlndgW9sqk
 
-# NoteParty
+![Logo](https://github.com/dnielsen/nango-personal-ai/blob/main/src/app/icon.png?raw=true)
 
 A small collaborative note-taking app for people who attend the same meeting.
 
