@@ -1,3 +1,5 @@
+Video Intro: https://youtu.be/wtlndgW9sqk
+
 # NoteParty
 
 A small collaborative note-taking app for people who attend the same meeting.
