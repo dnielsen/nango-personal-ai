@@ -1,3 +1,6 @@
+
+![Logo](https://github.com/dnielsen/nango-personal-ai/blob/main/src/app/icon.png?raw=true)
+
 Video Intro: https://youtu.be/wtlndgW9sqk
 
 # NoteParty
