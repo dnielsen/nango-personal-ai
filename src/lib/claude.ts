@@ -2,17 +2,26 @@
  * Calls the Claude Messages API through the anthropic Nango connection
  * (Nango adds the x-api-key and anthropic-version headers).
  */
-import { getNango, INTEGRATIONS, requireConnectionId } from './nango';
+import { getNango, INTEGRATIONS, proxyErrorMessage, requireConnectionId } from './nango';
 
 const MODEL = () => process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
 
+interface ContentBlock {
+  type: string;
+  text?: string;
+  id?: string;
+  name?: string;
+  input?: unknown;
+}
+
 interface MessagesResponse {
-  content: { type: string; text?: string }[];
+  content: ContentBlock[];
   stop_reason: string;
   stop_details?: { category?: string | null; explanation?: string } | null;
 }
 
-async function ask(opts: { system: string; content: string; effort: 'low' | 'medium'; maxTokens: number; task: string }): Promise<string> {
+/** One Messages API request through Nango. */
+async function callMessages(body: Record<string, unknown>, task: string): Promise<MessagesResponse> {
   const res = await getNango().proxy<MessagesResponse>({
     method: 'POST',
     providerConfigKey: INTEGRATIONS.anthropic.key,
@@ -20,25 +29,84 @@ async function ask(opts: { system: string; content: string; effort: 'low' | 'med
     endpoint: '/v1/messages',
     // Server-side fallback: if the model declines, Anthropic retries on a fallback model.
     headers: { 'anthropic-beta': 'server-side-fallback-2026-07-01' },
-    data: {
-      model: MODEL(),
+    data: { model: MODEL(), thinking: { type: 'adaptive' }, fallbacks: 'default', ...body },
+    retries: 2,
+  });
+  const msg = res.data;
+  if (msg.stop_reason === 'refusal') {
+    throw new Error(`Claude declined to ${task}${msg.stop_details?.explanation ? `: ${msg.stop_details.explanation}` : '.'}`);
+  }
+  return msg;
+}
+
+function finalText(msg: MessagesResponse, task: string): string {
+  if (msg.stop_reason === 'max_tokens') throw new Error(`Claude ran out of room while trying to ${task}.`);
+  const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('').trim();
+  if (!text) throw new Error(`Claude returned nothing for "${task}" (stop reason: ${msg.stop_reason}).`);
+  return text;
+}
+
+async function ask(opts: { system: string; content: string; effort: 'low' | 'medium'; maxTokens: number; task: string }): Promise<string> {
+  const msg = await callMessages(
+    {
       max_tokens: opts.maxTokens,
-      thinking: { type: 'adaptive' },
       output_config: { effort: opts.effort },
-      fallbacks: 'default',
       system: opts.system,
       messages: [{ role: 'user', content: opts.content }],
     },
-    retries: 2,
-  });
+    opts.task,
+  );
+  return finalText(msg, opts.task);
+}
 
-  const msg = res.data;
-  if (msg.stop_reason === 'refusal') {
-    throw new Error(`Claude declined to ${opts.task}${msg.stop_details?.explanation ? `: ${msg.stop_details.explanation}` : '.'}`);
+/** A tool the assistant can call. `run` does the work (through Nango) and returns text for Claude. */
+export interface AgentTool {
+  name: string;
+  description: string;
+  input_schema: Record<string, unknown>;
+  run: (input: Record<string, unknown>) => Promise<string>;
+}
+
+/**
+ * A small tool-use loop: Claude decides which tools to call, we run them,
+ * and we send the results back until Claude writes its answer.
+ */
+export async function runAgent(opts: {
+  task: string;
+  system: string;
+  prompt: string;
+  tools: AgentTool[];
+  effort: 'low' | 'medium';
+  maxTurns?: number;
+}): Promise<string> {
+  const tools = opts.tools.map(({ run: _run, ...def }) => ({ ...def, strict: true }));
+  const messages: { role: 'user' | 'assistant'; content: unknown }[] = [{ role: 'user', content: opts.prompt }];
+
+  for (let turn = 0; turn < (opts.maxTurns ?? 8); turn++) {
+    const msg = await callMessages(
+      { max_tokens: 8000, output_config: { effort: opts.effort }, system: opts.system, tools, messages },
+      opts.task,
+    );
+    if (msg.stop_reason !== 'tool_use') return finalText(msg, opts.task);
+
+    // Send Claude's turn back unchanged (thinking blocks included), then all tool results in one message.
+    messages.push({ role: 'assistant', content: msg.content });
+    const results = await Promise.all(
+      msg.content
+        .filter((b) => b.type === 'tool_use')
+        .map(async (b) => {
+          const tool = opts.tools.find((t) => t.name === b.name);
+          try {
+            if (!tool) throw new Error(`Unknown tool "${b.name}"`);
+            return { type: 'tool_result', tool_use_id: b.id, content: await tool.run((b.input ?? {}) as Record<string, unknown>) };
+          } catch (err) {
+            return { type: 'tool_result', tool_use_id: b.id, content: `Error: ${proxyErrorMessage(err)}`, is_error: true };
+          }
+        }),
+    );
+    messages.push({ role: 'user', content: results });
   }
-  const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text ?? '').join('').trim();
-  if (!text) throw new Error(`Claude returned nothing for "${opts.task}" (stop reason: ${msg.stop_reason}).`);
-  return text;
+  throw new Error(`Claude took too many steps trying to ${opts.task}.`);
 }
 
 export function summarize(notes: string): Promise<string> {

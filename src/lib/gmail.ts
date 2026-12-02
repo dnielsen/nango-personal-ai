@@ -32,8 +32,10 @@ export async function sendEmail(input: { to: string[]; subject: string; text: st
 
   await getNango().proxy({
     method: 'POST',
-    providerConfigKey: INTEGRATIONS.gmail.key,
-    connectionId: await requireConnectionId('gmail'),
+    providerConfigKey: INTEGRATIONS.google.key,
+    connectionId: await requireConnectionId('google'),
+    // The shared Google connection defaults to www.googleapis.com; Gmail lives on its own host.
+    baseUrlOverride: 'https://gmail.googleapis.com',
     endpoint: '/gmail/v1/users/me/messages/send',
     data: { raw: Buffer.from(lines.join('\r\n')).toString('base64url') },
   });

@@ -7,8 +7,11 @@ A small collaborative note-taking app for people who attend the same meeting.
 - After each note, an agent collects every note, scrapes every linked page, and asks Claude for a **Summary**.
 - **Add Collaborator** writes the email, the project link, the project date and a timestamp to a Google Form.
 - **Send Summary** reads that form and emails the summary (through Gmail) to everyone listed for this project.
+- **Choose Calendar Event** lists your Google Calendar meetings from 12 hours before to 12 hours after now. When you
+  pick one, the first attendee who isn't the organizer is added to the Google Form. Then the assistant uses tools
+  (through Nango) to read the event and any agenda it links to, and writes a meeting-context note as the first entry.
 
-Every outside call goes through [Nango](https://nango.dev): Google Forms, Gmail, Anthropic, and even the public
+Every outside call goes through [Nango](https://nango.dev): Google Forms, Google Calendar, Gmail, Anthropic, and even the public
 web requests (page scraping and the form submission). The app has no login yet and no database. Projects are
 saved to `data/db.json`.
 
@@ -34,7 +37,7 @@ that is missing in your Nango environment.
 | Integration        | What you do when you click Connect                                    |
 | ------------------ | --------------------------------------------------------------------- |
 | Google Forms       | Sign in with the Google account that **owns the form**                |
-| Gmail              | Sign in with the Google account that should **send** summaries        |
+| Google Calendar & Gmail | Sign in with the Google account whose **calendar** you pick meetings from, and that **sends** summaries. One connection covers both |
 | Anthropic (Claude) | Paste your Anthropic API key                                          |
 | Public web         | Nothing. It is connected right away                                   |
 
@@ -51,10 +54,10 @@ that is missing in your Nango environment.
 For the Google OAuth client:
 
 1. Add `https://api.nango.dev/oauth/callback` as an authorized redirect URI.
-2. Enable the **Google Forms API** and the **Gmail API** in the same Google Cloud project.
+2. Enable the **Google Forms API**, **Google Calendar API** and **Gmail API** in the same Google Cloud project.
 3. While the OAuth consent screen is in "Testing" mode, add your Google account as a test user.
 
-If you already created the `google-forms` and `google-mail` integrations in the Nango dashboard yourself,
+If you already created the `google-forms` and `google` integrations in the Nango dashboard yourself,
 you can leave the Google variables empty.
 
 **"Access blocked: … has not completed the Google verification process" (Error 403: access_denied)**
@@ -90,10 +93,14 @@ src/
     api/notes/[id]/entries           Save a note, then refresh the summary in the background
     api/notes/[id]/collaborators     Submit the Google Form
     api/notes/[id]/send-summary      Read form responses, then send email through Gmail
+    api/notes/[id]/calendar          Link a calendar event: add an attendee, start the meeting assistant
+    api/calendar/events              Meetings from 12 hours ago to 12 hours from now
   lib/
     nango.ts          Nango client, integration list, connection lookup
     google-form.ts    Read the form and its responses, submit a response
     gmail.ts          Send email
+    calendar.ts       List and read Google Calendar events
+    calendar-agent.ts Meeting assistant: Claude calls tools (read event, read page) via Nango
     claude.ts         Claude Messages API call
     web.ts            Public page fetch and HTML-to-text
     summary-agent.ts  Notes + scraped pages → Claude → summary
@@ -102,6 +109,10 @@ src/
 
 Notes on the design:
 
+- **Calendar and Gmail share one Google connection** (Nango's `google` integration with both scopes), so users
+  sign in to Google once. Gmail calls set `baseUrlOverride` to `https://gmail.googleapis.com`.
+- **The meeting assistant is a small tool-use loop.** Claude decides when to call `get_calendar_event` and
+  `fetch_page`; each tool runs through the Nango proxy, so the code never touches Google tokens.
 - **The Google Forms API cannot submit responses**, so the app posts to the form's public `formResponse` URL. It
   finds the `entry.<id>` field names by reading the form through the Forms API.
 - **Each integration uses its most recent Nango connection.** This is because the app has no login yet. When login

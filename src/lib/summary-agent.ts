@@ -8,7 +8,7 @@ import { proxyErrorMessage } from './nango';
 import { findUrls } from './utils';
 import { scrapeText } from './web';
 
-async function pageText(url: string): Promise<string> {
+export async function pageText(url: string): Promise<string> {
   const cached = await getCachedPage(url);
   if (cached !== undefined) return cached;
   try {
