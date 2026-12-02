@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { AddCollaboratorDialog } from '@/components/AddCollaboratorDialog';
+import { ChooseEventDialog } from '@/components/ChooseEventDialog';
 import type { ProjectWithCount } from '@/lib/db';
 import { findUrls, formatDate, isUrl } from '@/lib/utils';
 
@@ -107,6 +108,7 @@ export function ProjectView({ initial }: { initial: ProjectWithCount }) {
   }
 
   const summary = project.summary;
+  const calendar = project.calendarEvent;
   const updating = project.entries.length > (summary?.basedOn ?? 0);
 
   return (
@@ -145,20 +147,42 @@ export function ProjectView({ initial }: { initial: ProjectWithCount }) {
             className="h-auto px-1 py-0.5 text-2xl font-semibold"
           />
         )}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <AddCollaboratorDialog projectId={project.id} onAdded={reload} />
+          <ChooseEventDialog projectId={project.id} onChosen={reload} disabled={project.entries.length > 0} />
           {project.collaboratorCount !== null && (
             <span className="text-sm text-neutral-600">
               {project.collaboratorCount} {project.collaboratorCount === 1 ? 'collaborator' : 'collaborators'}
             </span>
           )}
         </div>
+        {calendar && (
+          <p className="text-sm text-neutral-600">
+            Calendar event:{' '}
+            {calendar.htmlLink ? (
+              <a href={calendar.htmlLink} target="_blank" rel="noopener noreferrer" className="link">
+                {calendar.summary}
+              </a>
+            ) : (
+              calendar.summary
+            )}
+            {!calendar.allDay && calendar.start && ` · ${formatDate(calendar.start)}`}
+            {calendar.status === 'pending' && <span className="ml-2 text-xs text-neutral-500">The assistant is reading the event…</span>}
+            {calendar.status === 'error' && <span className="ml-2 text-xs text-red-600">Could not write the meeting context: {calendar.error}</span>}
+          </p>
+        )}
       </div>
 
       <section className="space-y-3">
         <h2 className="section-bar">Notes</h2>
         {project.entries.map((entry) => (
-          <div key={entry.id} className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2">
+          <div
+            key={entry.id}
+            className={`rounded-md border px-3 py-2 ${entry.source === 'calendar' ? 'border-brand/30 bg-brand-light/40' : 'border-neutral-200 bg-neutral-50'}`}
+          >
+            {entry.source === 'calendar' && (
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-brand">Meeting context · from Google Calendar</p>
+            )}
             <div className="whitespace-pre-wrap break-words text-sm">
               {isUrl(entry.text) ? (
                 <a href={entry.text.trim()} target="_blank" rel="noopener noreferrer" className="link break-all">

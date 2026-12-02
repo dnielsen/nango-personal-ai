@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Nango from '@nangohq/frontend';
+import { connectIntegration } from '@/lib/connect-client';
 import { Button } from '@/components/ui/button';
 
 interface Status {
@@ -28,23 +28,7 @@ export default function SetupPage() {
     setBusy(name);
     setError(null);
     try {
-      const res = await fetch('/api/setup/connect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error);
-      if (body.token) {
-        new Nango().openConnectUI({
-          sessionToken: body.token,
-          onEvent: (event) => {
-            if (event.type === 'connect' || event.type === 'close') load();
-          },
-        });
-      } else {
-        await load();
-      }
+      await connectIntegration(name, load);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -95,7 +79,7 @@ export default function SetupPage() {
 
       {form && (
         <section>
-          <h2 className="section-bar">Collaborator form</h2>
+          <h2 className="section-bar">Fields in the collaborator form</h2>
           <div className="space-y-2 px-3 py-3 text-sm">
             {'error' in form ? (
               <p className="text-red-700">Could not read the Google Form: {form.error}</p>

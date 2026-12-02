@@ -10,6 +10,20 @@ export interface Entry {
   id: string;
   text: string;
   createdAt: string;
+  /** Set on the meeting-context entry the assistant writes from a calendar event. */
+  source?: 'calendar';
+}
+
+/** The Google Calendar event linked to a notes page. */
+export interface CalendarLink {
+  id: string;
+  summary: string;
+  start: string;
+  allDay: boolean;
+  htmlLink?: string;
+  /** pending while the assistant writes the meeting-context entry. */
+  status: 'pending' | 'done' | 'error';
+  error?: string;
 }
 
 export interface Summary {
@@ -29,6 +43,7 @@ export interface Project {
   createdAt: string;
   entries: Entry[];
   summary: Summary | null;
+  calendarEvent?: CalendarLink | null;
 }
 
 interface Db {
@@ -115,6 +130,33 @@ export function renameProject(projectId: string, title: string): Promise<Project
     if (!project) return null;
     project.title = title;
     return project;
+  });
+}
+
+export function setCalendarEvent(projectId: string, link: CalendarLink): Promise<void> {
+  return mutate((db) => {
+    const project = db.projects.find((p) => p.id === projectId);
+    if (project) project.calendarEvent = link;
+  });
+}
+
+/** Update the linked event's status, unless a different event has been chosen since. */
+export function updateCalendarStatus(projectId: string, eventId: string, patch: Pick<CalendarLink, 'status' | 'error'>): Promise<void> {
+  return mutate((db) => {
+    const project = db.projects.find((p) => p.id === projectId);
+    if (project?.calendarEvent?.id === eventId) Object.assign(project.calendarEvent, patch);
+  });
+}
+
+/** Put the meeting-context entry first, replacing an earlier one from another event. */
+export function upsertCalendarEntry(projectId: string, text: string): Promise<void> {
+  return mutate((db) => {
+    const project = db.projects.find((p) => p.id === projectId);
+    if (!project) return;
+    project.entries = [
+      { id: randomUUID(), text, createdAt: new Date().toISOString(), source: 'calendar' },
+      ...project.entries.filter((e) => e.source !== 'calendar'),
+    ];
   });
 }
 
